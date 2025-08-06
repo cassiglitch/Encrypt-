@@ -1,0 +1,144 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Custom Multi‐Stage Encryptor</title>
+  <style>
+    body { font-family: sans-serif; margin: 2em; background: #f4f4f4; }
+    textarea, input, button { width: 100%; margin-bottom: 1em; padding: .5em; font-size: 1em; }
+    #output { white-space: pre-wrap; background: #fff; padding: 1em; border: 1px solid #ccc; min-height: 100px; }
+    button { cursor: pointer; }
+  </style>
+</head>
+<body>
+
+  <h2>Multi‐Stage Encryptor</h2>
+  <textarea id="plaintext" rows="4" placeholder="Enter your message…"></textarea>
+  <button id="encryptBtn">Encrypt</button>
+  <h3>Encrypted Output</h3>
+  <div id="output"></div>
+
+  <script>
+  // 1. NATO phonetic mapping
+  const NATO = {
+    A: 'Alpha',    B: 'Bravo',   C: 'Charlie', D: 'Delta',
+    E: 'Echo',     F: 'Foxtrot', G: 'Golf',    H: 'Hotel',
+    I: 'India',    J: 'Juliett', K: 'Kilo',    L: 'Lima',
+    M: 'Mike',     N: 'November',O: 'Oscar',   P: 'Papa',
+    Q: 'Quebec',   R: 'Romeo',   S: 'Sierra',  T: 'Tango',
+    U: 'Uniform',  V: 'Victor',  W: 'Whiskey', X: 'X-ray',
+    Y: 'Yankee',   Z: 'Zulu',    ' ': '/'
+  };
+
+  // 2. Convert plaintext to NATO words (words stay intact)
+  function toNATO(text) {
+    return text.toUpperCase()
+      .split('')
+      .map(c => NATO[c] || '')
+      .filter(w => w)
+      .join(' ');
+  }
+
+  // 3. Division cipher: split into two halves of words
+  function divisionCipher(words) {
+    const arr = words.split(' ');
+    const mid = Math.ceil(arr.length / 2);
+    const front = arr.slice(0, mid);
+    const back  = arr.slice(mid);
+    return { front, back };
+  }
+
+  // 4. Simple Caesar‐style shift of a string by an array of shift‐values
+  function shiftString(str, shifts) {
+    let out = '';
+    for (let i = 0; i < str.length; i++) {
+      const c = str[i];
+      if (c.match(/[A-Z]/)) {
+        const base = 'A'.charCodeAt(0);
+        const code = ((c.charCodeAt(0) - base + shifts[i % shifts.length]) % 26 + 26) % 26;
+        out += String.fromCharCode(base + code);
+      } else {
+        out += c;
+      }
+    }
+    return out;
+  }
+
+  // 5. Sequence cipher on an array of characters
+  function sequenceCipher(str, rounds) {
+    let text = str.split('');
+    for (let r = 0; r < rounds; r++) {
+      // generate a random permutation 1…n
+      const n = text.length;
+      const seq = Array.from({length:n}, (_,i)=>i);
+      for (let i=n-1;i>0;i--){
+        const j = Math.floor(Math.random()*(i+1));
+        [seq[i],seq[j]]=[seq[j],seq[i]];
+      }
+      // scramble
+      const scrambled = seq.map(i=>text[i]);
+      // shift by the 1‐based sequence values
+      const shifts = seq.map(x => (x+1));
+      const shifted = shiftString(scrambled.join(''), shifts);
+      // jump‐shift padding: interleave one letter of padding after each chunk
+      const padSeq = seq.map(x => String.fromCharCode(65 + (x % 26)));
+      let withPad = '';
+      for (let i=0; i<shifted.length; i++) {
+        withPad += shifted[i];
+        if (i < padSeq.length) withPad += padSeq[i];
+      }
+      text = withPad.split('');
+    }
+    return text.join('');
+  }
+
+  // 6. Addition cipher: shift each character by the previous plaintext character
+  function additionCipher(str) {
+    let out = '';
+    const A = 'A'.charCodeAt(0);
+    const baseStr = str.toUpperCase().replace(/[^A-Z]/g,'');
+    for (let i = 0; i < baseStr.length; i++) {
+      const curr = baseStr.charCodeAt(i) - A;
+      const prev = i === 0
+        ? baseStr.charCodeAt(baseStr.length - 1) - A
+        : baseStr.charCodeAt(i - 1) - A;
+      const shifted = (curr + prev) % 26;
+      out += String.fromCharCode(A + shifted);
+    }
+    return out;
+  }
+
+  // 7. Full pipeline
+  document.getElementById('encryptBtn').addEventListener('click', () => {
+    const pt = document.getElementById('plaintext').value || '';
+    // a) NATO
+    const nato = toNATO(pt);
+    // b) Division
+    const { front, back } = divisionCipher(nato);
+    const frontStr = front.join(' ');
+    const backStr  = back.join(' ');
+    // c) Shift front by back and vice versa
+    const backShifts = backStr.split('').map(c => {
+      const code = c.charCodeAt(0);
+      return (code >= 65 && code <= 90) ? code - 65 : 0;
+    });
+    const frontShifts = frontStr.split('').map(c => {
+      const code = c.charCodeAt(0);
+      return (code >= 65 && code <= 90) ? code - 65 : 0;
+    });
+    const shiftedFront = shiftString(frontStr, backShifts);
+    const shiftedBack  = shiftString(backStr,  frontShifts);
+    // d) Sequence cipher on both halves (rounds = original plaintext length)
+    const rounds = pt.length;
+    const seqFront = sequenceCipher(shiftedFront, rounds);
+    const seqBack  = sequenceCipher(shiftedBack,  rounds);
+    // e) Recombine and addition cipher
+    const recombined = seqFront + seqBack;
+    const finalText = additionCipher(recombined);
+    // output
+    document.getElementById('output').textContent = finalText;
+  });
+  </script>
+</body>
+</html>
